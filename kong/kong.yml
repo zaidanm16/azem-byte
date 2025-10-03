@@ -1,0 +1,579 @@
+_format_version: "3.0"
+
+# ===========================================
+# SERVICES CONFIGURATION
+# ===========================================
+
+services:
+  # Authentication Service (No JWT required)
+  - name: auth-service
+    url: http://user-service:8001
+    routes:
+      - name: auth-routes
+        paths: ["/api/auth"]
+        methods: ["GET", "POST", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 20
+          hour: 100
+          policy: local
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-Service-Name:auth-service"
+
+  # Product Service (Mixed: Public + Protected endpoints)
+  - name: product-service-public
+    url: http://product-service:8003
+    routes:
+      - name: product-public-routes
+        paths: ["/api/products"]
+        methods: ["GET"]
+        strip_path: false
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 200
+          hour: 2000
+          policy: local
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  - name: product-service-protected
+    url: http://product-service:8003
+    routes:
+      - name: product-protected-routes
+        paths: ["/api/products"]
+        methods: ["POST", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          header_names: ["authorization"]
+          key_claim_name: "iss"
+          claims_to_verify: ["exp", "iat"]
+          secret_is_base64: false
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-User-ID:$(jwt_claims.sub)"
+              - "X-User-Roles:$(jwt_claims.roles)"
+              - "X-Service-Name:product-service"
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # Cart Service (JWT required)
+  - name: cart-service
+    url: http://cart-service:8002
+    routes:
+      - name: cart-routes
+        paths: ["/api/cart"]
+        methods: ["GET", "POST", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          header_names: ["authorization"]
+          key_claim_name: "iss"
+          claims_to_verify: ["exp", "iat"]
+          secret_is_base64: false
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-User-ID:$(jwt_claims.sub)"
+              - "X-User-Roles:$(jwt_claims.roles)"
+              - "X-Service-Name:cart-service"
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # Order Service (JWT required)
+  - name: order-service
+    url: http://order-service:8004
+    routes:
+      - name: order-routes
+        paths: ["/api/orders"]
+        methods: ["GET", "POST", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          header_names: ["authorization"]
+          key_claim_name: "iss"
+          claims_to_verify: ["exp", "iat"]
+          secret_is_base64: false
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-User-ID:$(jwt_claims.sub)"
+              - "X-User-Roles:$(jwt_claims.roles)"
+              - "X-Service-Name:order-service"
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # Payment Service (JWT + IP restriction)
+  - name: payment-service
+    url: http://payment-service:8005
+    routes:
+      - name: payment-routes
+        paths: ["/api/payments"]
+        methods: ["GET", "POST", "PUT", "DELETE"]
+        strip_path: false
+      - name: payment-webhook-routes
+        paths: ["/api/payments/webhook"]
+        methods: ["POST"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          header_names: ["authorization"]
+          key_claim_name: "iss"
+          claims_to_verify: ["exp", "iat"]
+          secret_is_base64: false
+        route: payment-routes
+      - name: ip-restriction
+        config:
+          allow:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+        route: payment-webhook-routes
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-User-ID:$(jwt_claims.sub)"
+              - "X-User-Roles:$(jwt_claims.roles)"
+              - "X-Service-Name:payment-service"
+        route: payment-routes
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # Review Service (Mixed: Public read + Protected write)
+  - name: review-service-public
+    url: http://review-service:8008
+    routes:
+      - name: review-public-routes
+        paths: ["/api/reviews"]
+        methods: ["GET"]
+        strip_path: false
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 100
+          hour: 1000
+          policy: local
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  - name: review-service-protected
+    url: http://review-service:8008
+    routes:
+      - name: review-protected-routes
+        paths: ["/api/reviews"]
+        methods: ["POST", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          header_names: ["authorization"]
+          key_claim_name: "iss"
+          claims_to_verify: ["exp", "iat"]
+          secret_is_base64: false
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-User-ID:$(jwt_claims.sub)"
+              - "X-User-Roles:$(jwt_claims.roles)"
+              - "X-Service-Name:review-service"
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # Recommendation Service (Public)
+  - name: recommendation-service
+    url: http://recommendation-service:8009
+    routes:
+      - name: recommendation-routes
+        paths: ["/api/recommendations"]
+        methods: ["GET", "POST"]
+        strip_path: false
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 150
+          hour: 1500
+          policy: local
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # Media Service (JWT required for upload)
+  - name: media-service-public
+    url: http://media-service:8010
+    routes:
+      - name: media-public-routes
+        paths: ["/api/media"]
+        methods: ["GET"]
+        strip_path: false
+    plugins:
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  - name: media-service-protected
+    url: http://media-service:8010
+    routes:
+      - name: media-protected-routes
+        paths: ["/api/media"]
+        methods: ["POST", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          header_names: ["authorization"]
+          key_claim_name: "iss"
+          claims_to_verify: ["exp", "iat"]
+          secret_is_base64: false
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-User-ID:$(jwt_claims.sub)"
+              - "X-User-Roles:$(jwt_claims.roles)"
+              - "X-Service-Name:media-service"
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # User Profile Service (JWT required)
+  - name: user-profile-service
+    url: http://user-service:8001
+    routes:
+      - name: user-profile-routes
+        paths: ["/api/users"]
+        methods: ["GET", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          header_names: ["authorization"]
+          key_claim_name: "iss"
+          claims_to_verify: ["exp", "iat"]
+          secret_is_base64: false
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-User-ID:$(jwt_claims.sub)"
+              - "X-User-Roles:$(jwt_claims.roles)"
+              - "X-Service-Name:user-service"
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # Notification Service (JWT required)
+  - name: notification-service
+    url: http://notification-service:8007
+    routes:
+      - name: notification-routes
+        paths: ["/api/notifications"]
+        methods: ["GET", "POST", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          header_names: ["authorization"]
+          key_claim_name: "iss"
+          claims_to_verify: ["exp", "iat"]
+          secret_is_base64: false
+      - name: request-transformer
+        config:
+          add:
+            headers:
+              - "X-User-ID:$(jwt_claims.sub)"
+              - "X-User-Roles:$(jwt_claims.roles)"
+              - "X-Service-Name:notification-service"
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+  # Frontend Service (Development only)
+  - name: frontend-service
+    url: http://frontend-service:3000
+    routes:
+      - name: frontend-routes
+        paths: ["/"]
+        methods: ["GET", "POST", "PUT", "DELETE"]
+        strip_path: false
+    plugins:
+      - name: cors
+        config:
+          origins: ["*"]
+          methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+          headers: ["Accept", "Content-Type", "Authorization"]
+
+# ===========================================
+# GLOBAL PLUGINS
+# ===========================================
+
+plugins:
+  # Request ID Generation - Kong sebagai Generator Utama
+  - name: correlation-id
+    config:
+      header_name: X-Request-ID
+      generator: uuid
+      echo_downstream: true
+
+  # Global JWT Configuration (Applied to protected routes)
+  - name: jwt
+    config:
+      secret_is_base64: false
+      key_claim_name: iss
+      claims_to_verify:
+        - exp
+        - iat
+      maximum_expiration: 86400 # 24 hours
+      run_on_preflight: false
+
+  # Request Transformer for User Context Headers
+  - name: request-transformer
+    config:
+      add:
+        headers:
+          - "X-Kong-Request-ID:$(uuid)"
+          - "X-Correlation-ID:$(headers.x-request-id)"
+          - "X-User-ID:$(jwt_claims.sub)"
+          - "X-User-Email:$(jwt_claims.email)"
+          - "X-User-Roles:$(jwt_claims.roles)"
+
+  # Global Rate Limiting
+  - name: rate-limiting
+    config:
+      minute: 100
+      hour: 10000
+      policy: local
+
+  # Security Headers
+  - name: response-transformer
+    config:
+      add:
+        headers:
+          - "X-Frame-Options:DENY"
+          - "X-Content-Type-Options:nosniff"
+          - "X-XSS-Protection:1; mode=block"
+          - "Strict-Transport-Security:max-age=31536000; includeSubDomains"
+
+  # Global CORS Configuration
+  - name: cors
+    config:
+      origins:
+        - http://localhost:3000
+        - http://localhost:3001
+        - http://127.0.0.1:3000
+        - http://frontend-service:3000
+      methods:
+        - GET
+        - POST
+        - PUT
+        - DELETE
+        - OPTIONS
+        - PATCH
+      headers:
+        - Accept
+        - Accept-Version
+        - Content-Length
+        - Content-Type
+        - Date
+        - Authorization
+        - X-Request-ID
+      exposed_headers:
+        - X-Request-ID
+        - X-Kong-Upstream-Latency
+        - X-Kong-Proxy-Latency
+      credentials: true
+      max_age: 3600
+
+  # Logging
+  - name: file-log
+    config:
+      path: /var/log/kong/access.log
+      reopen: true
+
+  # Prometheus Metrics
+  - name: prometheus
+    config:
+      per_consumer: true
+      status_code_metrics: true
+      latency_metrics: true
+      bandwidth_metrics: true
+
+# ===========================================
+# CONSUMERS CONFIGURATION
+# ===========================================
+
+consumers:
+  # JWT Consumer for User Service (JWT Issuer)
+  - username: azem-byte-jwt-issuer
+    jwt_secrets:
+      - key: azem-byte-issuer
+        secret: "${JWT_SECRET:-azembyte-jwt-secret-key-change-in-production}"
+        algorithm: HS256
+
+  # Internal Service API Key Consumers (for service-to-service communication)
+  - username: order-service
+    keyauth_credentials:
+      - key: order-service-api-key-abc123def456
+  - username: cart-service
+    keyauth_credentials:
+      - key: cart-service-api-key-def456ghi789
+  - username: payment-service
+    keyauth_credentials:
+      - key: payment-service-api-key-ghi789jkl012
+  - username: inventory-service
+    keyauth_credentials:
+      - key: inventory-service-api-key-jkl012mno345
+  - username: user-service
+    keyauth_credentials:
+      - key: user-service-api-key-mno345pqr678
+  - username: notification-service
+    keyauth_credentials:
+      - key: notification-service-api-key-pqr678stu901
+  - username: recommendation-service
+    keyauth_credentials:
+      - key: recommendation-service-api-key-stu901vwx234
+  - username: review-service
+    keyauth_credentials:
+      - key: review-service-api-key-vwx234yzab567
+  - username: media-service
+    keyauth_credentials:
+      - key: media-service-api-key-yzab567cdef890
+  - username: product-service
+    keyauth_credentials:
+      - key: product-service-api-key-cdef890ghij123
+
+# ===========================================
+# UPSTREAMS CONFIGURATION
+# ===========================================
+
+upstreams:
+  - name: product-service-upstream
+    algorithm: round-robin
+    targets:
+      - target: product-service:8003
+        weight: 100
+    healthchecks:
+      active:
+        healthy:
+          interval: 5
+          successes: 2
+        unhealthy:
+          interval: 5
+          tcp_failures: 2
+          http_failures: 2
+
+  - name: user-service-upstream
+    algorithm: round-robin
+    targets:
+      - target: user-service:8001
+        weight: 100
+    healthchecks:
+      active:
+        healthy:
+          interval: 5
+          successes: 2
+        unhealthy:
+          interval: 5
+          tcp_failures: 2
+          http_failures: 2
+
+  - name: cart-service-upstream
+    algorithm: round-robin
+    targets:
+      - target: cart-service:8002
+        weight: 100
+    healthchecks:
+      active:
+        healthy:
+          interval: 5
+          successes: 2
+        unhealthy:
+          interval: 5
+          tcp_failures: 2
+          http_failures: 2
+
+# ===========================================
+# CERTIFICATES CONFIGURATION
+# ===========================================
+
+certificates:
+  - cert: |
+      -----BEGIN CERTIFICATE-----
+      MIIDDjCCAfagAwIBAgIJAKZEW0R+4Q2bMA0GCSqGSIb3DQEBCwUAMBUxEzARBgNV
+      BAMTCmF6ZW0tYnl0ZTAeFw0yNDAxMDEwMDAwMDBaFw0yNTAxMDEwMDAwMDBaMBUx
+      EzARBgNVBAMTCmF6ZW0tYnl0ZTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoC
+      ggEBAL8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8
+      Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8
+      Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8
+      Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8
+      Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8
+      Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8
+      Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8
+      Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8
+      -----END CERTIFICATE-----
+    key: |
+      -----BEGIN PRIVATE KEY-----
+      MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC/GfGfGfGfGfGf
+      GfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGf
+      GfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGf
+      GfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGf
+      GfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGf
+      GfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGf
+      GfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGf
+      GfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGf
+      GfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGfGf
+      -----END PRIVATE KEY-----
+    snis:
+      - "api.azem-byte.local"
+      - "admin.azem-byte.local"

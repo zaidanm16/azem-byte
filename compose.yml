@@ -1,0 +1,741 @@
+# Common configuration using YAML anchors
+x-common-config: &common-config
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-db-config: &db-config
+  <<: *common-config
+  environment:
+    POSTGRES_USER: azembyte
+    POSTGRES_PASSWORD: ${DB_PASSWORD:-azembyte123}
+    POSTGRES_DB: azembyte
+
+x-redis-config: &redis-config
+  <<: *common-config
+  image: redis:8-alpine
+  command: redis-server --appendonly yes
+
+networks:
+  azembyte-network:
+    driver: bridge
+  frontend-network:
+    driver: bridge
+  backend-network:
+    driver: bridge
+
+volumes:
+  postgres_product_data:
+  postgres_user_data:
+  postgres_order_data:
+  postgres_payment_data:
+  postgres_inventory_data:
+  postgres_review_data:
+  redis_cart_data:
+  redis_session_data:
+  elasticsearch_data:
+  kafka_data:
+  zookeeper_data:
+  minio_data:
+  mongodb_notification_data:
+  kong_config_data:
+  prometheus_data:
+  grafana_data:
+
+services:
+  # ===========================================
+  # INFRASTRUCTURE SERVICES
+  # ===========================================
+
+  # PostgreSQL Databases
+  postgres-product:
+    <<: *db-config
+    image: postgres:17-alpine
+    container_name: azembyte-postgres-product
+    environment:
+      <<: *db-config
+      POSTGRES_DB: product_db
+    volumes:
+      - postgres_product_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U azembyte -d product_db"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres-user:
+    <<: *db-config
+    image: postgres:17-alpine
+    container_name: azembyte-postgres-user
+    environment:
+      <<: *db-config
+      POSTGRES_DB: azem_byte_user
+    volumes:
+      - postgres_user_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U azembyte -d user_db"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres-order:
+    <<: *db-config
+    image: postgres:17-alpine
+    container_name: azembyte-postgres-order
+    environment:
+      <<: *db-config
+      POSTGRES_DB: order_db
+    volumes:
+      - postgres_order_data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U azembyte -d order_db"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres-payment:
+    <<: *db-config
+    image: postgres:17-alpine
+    container_name: azembyte-postgres-payment
+    environment:
+      <<: *db-config
+      POSTGRES_DB: payment_db
+    volumes:
+      - postgres_payment_data:/var/lib/postgresql/data
+    ports:
+      - "5435:5432"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U azembyte -d payment_db"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres-inventory:
+    <<: *db-config
+    image: postgres:17-alpine
+    container_name: azembyte-postgres-inventory
+    environment:
+      <<: *db-config
+      POSTGRES_DB: inventory_db
+    volumes:
+      - postgres_inventory_data:/var/lib/postgresql/data
+    ports:
+      - "5436:5432"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U azembyte -d inventory_db"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres-review:
+    <<: *db-config
+    image: postgres:17-alpine
+    container_name: azembyte-postgres-review
+    environment:
+      <<: *db-config
+      POSTGRES_DB: review_db
+    volumes:
+      - postgres_review_data:/var/lib/postgresql/data
+    ports:
+      - "5437:5432"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U azembyte -d review_db"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis Services
+  redis-cart:
+    <<: *redis-config
+    container_name: azembyte-redis-cart
+    volumes:
+      - redis_cart_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  redis-session:
+    <<: *redis-config
+    container_name: azembyte-redis-session
+    volumes:
+      - redis_session_data:/data
+    ports:
+      - "6380:6379"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # MongoDB for Notification Service
+  mongodb-notification:
+    <<: *common-config
+    image: mongo:7.0
+    container_name: azembyte-mongodb-notification
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: azembyte
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-azembyte123}
+      MONGO_INITDB_DATABASE: notification_db
+    volumes:
+      - mongodb_notification_data:/data/db
+    ports:
+      - "27017:27017"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Elasticsearch for Product Search
+  elasticsearch:
+    <<: *common-config
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.18.4
+    container_name: azembyte-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Apache Kafka & Zookeeper
+  zookeeper:
+    <<: *common-config
+    image: confluentinc/cp-zookeeper:8.1.0
+    container_name: azembyte-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+    ports:
+      - "2181:2181"
+    networks:
+      - backend-network
+
+  kafka:
+    <<: *common-config
+    image: confluentinc/cp-kafka:8.1.0
+    container_name: azembyte-kafka
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: true
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    ports:
+      - "9092:9092"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # MinIO Object Storage
+  minio:
+    <<: *common-config
+    image: minio/minio:RELEASE.2025-06-13T11-33-47Z
+    container_name: azembyte-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_USER:-azembyte}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:-azembyte123}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================
+  # API GATEWAY
+  # ===========================================
+
+  kong:
+    <<: *common-config
+    image: kong:3.9
+    container_name: azembyte-kong
+    environment:
+      KONG_DATABASE: "off" # Disable database for development
+      KONG_DECLARATIVE_CONFIG: /kong/config/kong.yml
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_ADMIN_GUI_URL: http://localhost:8002
+      JWT_SECRET: ${JWT_SECRET:-azembyte-jwt-secret-key}
+    ports:
+      - "8000:8000" # Proxy port
+      - "8001:8001" # Admin API port
+      - "8002:8002" # Admin GUI port
+      - "8443:8443" # Proxy SSL port
+      - "8444:8444" # Admin API SSL port
+    volumes:
+      - ./kong/kong.yml:/kong/config/kong.yml:ro
+    networks:
+      - frontend-network
+      - backend-network
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================
+  # MICROSERVICES
+  # ===========================================
+
+  # Frontend Service (React + TypeScript)
+  frontend-service:
+    <<: *common-config
+    build:
+      context: ./services/frontend
+      dockerfile: Dockerfile
+    container_name: azembyte-frontend
+    environment:
+      - NODE_ENV=${NODE_ENV:-development}
+      - REACT_APP_API_URL=http://kong:8000/api
+      - REACT_APP_VERSION=1.0.0
+    ports:
+      - "3000:3000"
+    networks:
+      - frontend-network
+    profiles:
+      - frontend
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Product Service (Python + FastAPI)
+  product-service:
+    <<: *common-config
+    build:
+      context: ./services/product
+      dockerfile: Dockerfile
+    container_name: azembyte-product-service
+    environment:
+      - DATABASE_URL=postgresql://azembyte:${DB_PASSWORD:-azembyte123}@postgres-product:5432/product_db
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - REDIS_URL=redis://redis-cart:6379
+      - GRPC_PORT=50051
+      - HTTP_PORT=8003
+    ports:
+      - "8003:8003" # HTTP API
+      - "50051:50051" # gRPC
+    depends_on:
+      postgres-product:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - core
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # User Service (Node.js + Express)
+  user-service:
+    <<: *common-config
+    build:
+      context: ./services/user
+      dockerfile: Dockerfile
+    container_name: azembyte-user-service
+    environment:
+      - DATABASE_URL=postgresql://azembyte:${DB_PASSWORD:-azembyte123}@postgres-user:5432/user_db
+      - REDIS_URL=redis://redis-session:6379
+      - JWT_SECRET=${JWT_SECRET:-azembyte-jwt-secret-key}
+      - JWT_EXPIRES_IN=24h
+      - GRPC_PORT=50052
+      - HTTP_PORT=8001
+    ports:
+      - "8001:8001" # HTTP API
+      - "50052:50052" # gRPC
+    depends_on:
+      postgres-user:
+        condition: service_healthy
+      redis-session:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - core
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Cart Service (Go + Fiber)
+  cart-service:
+    <<: *common-config
+    build:
+      context: ./services/cart
+      dockerfile: Dockerfile
+    container_name: azembyte-cart-service
+    environment:
+      - REDIS_URL=redis://redis-cart:6379
+      - PRODUCT_SERVICE_GRPC=product-service:50051
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - GRPC_PORT=50053
+      - HTTP_PORT=8002
+    ports:
+      - "8002:8002" # HTTP API
+      - "50053:50053" # gRPC
+    depends_on:
+      redis-cart:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - transaction
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Order Service (Java + Spring Boot)
+  order-service:
+    <<: *common-config
+    build:
+      context: ./services/order
+      dockerfile: Dockerfile
+    container_name: azembyte-order-service
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-order:5432/order_db
+      - SPRING_DATASOURCE_USERNAME=azembyte
+      - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:-azembyte123}
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - PAYMENT_SERVICE_GRPC=payment-service:50055
+      - INVENTORY_SERVICE_GRPC=inventory-service:50056
+      - NOTIFICATION_SERVICE_GRPC=notification-service:50057
+      - GRPC_PORT=50054
+      - SERVER_PORT=8004
+    ports:
+      - "8004:8004" # HTTP API
+      - "50054:50054" # gRPC
+    depends_on:
+      postgres-order:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - transaction
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Payment Service (Python + FastAPI)
+  payment-service:
+    <<: *common-config
+    build:
+      context: ./services/payment
+      dockerfile: Dockerfile
+    container_name: azembyte-payment-service
+    environment:
+      - DATABASE_URL=postgresql://azembyte:${DB_PASSWORD:-azembyte123}@postgres-payment:5432/payment_db
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - PAYMENT_GATEWAY_API_KEY=${PAYMENT_GATEWAY_API_KEY:-test-key}
+      - GRPC_PORT=50055
+      - HTTP_PORT=8005
+    ports:
+      - "8005:8005" # HTTP API
+      - "50055:50055" # gRPC
+    depends_on:
+      postgres-payment:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - transaction
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Inventory Service (Rust + Actix-web)
+  inventory-service:
+    <<: *common-config
+    build:
+      context: ./services/inventory
+      dockerfile: Dockerfile
+    container_name: azembyte-inventory-service
+    environment:
+      - DATABASE_URL=postgresql://azembyte:${DB_PASSWORD:-azembyte123}@postgres-inventory:5432/inventory_db
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - GRPC_PORT=50056
+      - HTTP_PORT=8006
+    ports:
+      - "8006:8006" # HTTP API
+      - "50056:50056" # gRPC
+    depends_on:
+      postgres-inventory:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - transaction
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Notification Service (Node.js + NestJS)
+  notification-service:
+    <<: *common-config
+    build:
+      context: ./services/notification
+      dockerfile: Dockerfile
+    container_name: azembyte-notification-service
+    environment:
+      - MONGODB_URI=mongodb://azembyte:${MONGO_PASSWORD:-azembyte123}@mongodb-notification:27017/notification_db?authSource=admin
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - REDIS_URL=redis://redis-session:6379
+      - EMAIL_SERVICE_API_KEY=${EMAIL_SERVICE_API_KEY:-test-key}
+      - SMS_SERVICE_API_KEY=${SMS_SERVICE_API_KEY:-test-key}
+      - GRPC_PORT=50057
+      - HTTP_PORT=8007
+    ports:
+      - "8007:8007" # HTTP API
+      - "50057:50057" # gRPC
+    depends_on:
+      mongodb-notification:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - enhancement
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8007/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Review Service (Ruby on Rails)
+  review-service:
+    <<: *common-config
+    build:
+      context: ./services/review
+      dockerfile: Dockerfile
+    container_name: azembyte-review-service
+    environment:
+      - DATABASE_URL=postgresql://azembyte:${DB_PASSWORD:-azembyte123}@postgres-review:5432/review_db
+      - MEDIA_SERVICE_GRPC=media-service:50059
+      - GRPC_PORT=50058
+      - RAILS_PORT=8008
+    ports:
+      - "8008:8008" # HTTP API
+      - "50058:50058" # gRPC
+    depends_on:
+      postgres-review:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - enhancement
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8008/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Recommendation Service (Python + ML)
+  recommendation-service:
+    <<: *common-config
+    build:
+      context: ./services/recommendation
+      dockerfile: Dockerfile
+    container_name: azembyte-recommendation-service
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - REDIS_URL=redis://redis-cart:6379
+      - ML_MODEL_PATH=/app/models
+      - GRPC_PORT=50060
+      - HTTP_PORT=8009
+    ports:
+      - "8009:8009" # HTTP API
+      - "50060:50060" # gRPC
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis-cart:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - enhancement
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8009/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Media Service (Go + MinIO)
+  media-service:
+    <<: *common-config
+    build:
+      context: ./services/media
+      dockerfile: Dockerfile
+    container_name: azembyte-media-service
+    environment:
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_USER:-azembyte}
+      - MINIO_SECRET_KEY=${MINIO_PASSWORD:-azembyte123}
+      - MINIO_USE_SSL=false
+      - GRPC_PORT=50059
+      - HTTP_PORT=8010
+    ports:
+      - "8010:8010" # HTTP API
+      - "50059:50059" # gRPC
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - backend-network
+    profiles:
+      - enhancement
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8010/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ===========================================
+  # MONITORING & OBSERVABILITY (Optional)
+  # ===========================================
+
+  # Prometheus
+  prometheus:
+    <<: *common-config
+    image: prom/prometheus:v2.54.1
+    container_name: azembyte-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/etc/prometheus/console_libraries"
+      - "--web.console.templates=/etc/prometheus/consoles"
+      - "--storage.tsdb.retention.time=200h"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - backend-network
+    profiles:
+      - monitoring
+
+  # Grafana
+  grafana:
+    <<: *common-config
+    image: grafana/grafana:11.1.3
+    container_name: azembyte-grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+    ports:
+      - "3001:3000"
+    networks:
+      - backend-network
+    profiles:
+      - monitoring
+
+  # Jaeger
+  jaeger:
+    <<: *common-config
+    image: jaegertracing/all-in-one:1.60
+    container_name: azembyte-jaeger
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "16686:16686" # Jaeger UI
+      - "14250:14250" # gRPC
+      - "14268:14268" # HTTP
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+    networks:
+      - backend-network
+    profiles:
+      - monitoring
